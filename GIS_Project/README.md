@@ -1,1 +1,1 @@
-Arc GIS maps on libraries and social infrastructure in climate crises.
+A collection of Arc GIS maps of libraries and social infrastructure in climate crises. Based on the work of sociologist Eric Klinenberg in **Palaces for People** and **The Librarian’s Disaster Planning and Community Resiliency Guidebook**.
