@@ -1,0 +1,230 @@
+---
+title: Partial Replication of results from "The China Syndrome" by Autor, Dorn, and Hanson, focused on the Midwest
+author: Tallulah Burr
+date: December 2026
+output:
+  html_document:
+    self_contained: true
+---
+```{=html}
+<style>
+body {
+  font-family: "Times New Roman", Times, serif;
+}
+
+h1.title {
+  color: #000000;
+  padding: 0.8em 1em;
+}
+
+h2 {
+  font-weight: 700;
+}
+
+pre.r,
+pre.sourceCode,
+div.sourceCode pre {
+  background-color: #eeeeee !important;
+  border: 1px solid #d0d0d0;
+  border-radius: 4px;
+  padding: 0.8em;
+}
+
+pre.r code,
+pre.sourceCode code,
+div.sourceCode pre code {
+  background-color: transparent;
+}
+</style>
+```
+
+```{r install-packages, eval=FALSE}
+#install.packages(c("rmarkdown", "haven", "dplyr", "fixest", "sf", "tigris", "ggplot2", "knitr"))
+```
+
+```{r setup}
+library(haven)
+library(dplyr)
+library(fixest)
+library(sf)
+library(tigris)
+library(ggplot2)
+library(knitr)
+
+dir.create("data", showWarnings = FALSE)
+
+```
+
+## Data
+```{r load-data}
+dataframe <- read_dta("data/Autor-Dorn-Hanson-ChinaSyndrome-FileArchive/dta/workfile_china.dta")
+crosswalk <- read_dta("data/cw_cty_czone.dta")
+
+#dim(dataframe)   # first number should be 1444
+#names(crosswalk) #county FIPS codes
+
+my_zone <- filter(dataframe, czone == 24300) # pulls my commuting zone; used to calculate exposure to imports (imports per worker). In the country-wide analysis and in their later 2021 paper, the authors calculate import penetration.
+select(my_zone, t2, d_tradeusch_pw, d_sh_empl_mfg, d_tradeotch_pw_lag) # variables of interest: t2 = period, growth in Chinese imports per worker, percentage-point change in manufacturing employment share
+
+reg_data <- select(dataframe, czone, statefip, t2, timepwt48, d_sh_empl_mfg, d_tradeusch_pw, d_tradeotch_pw_lag)
+
+# checks
+#dim(reg_data) #1444 and 7
+#table(reg_data$t2) #722 in both periods
+#sum(is.na(reg_data)) #0 for no missing values 
+#summary(reg_data) #prints all tables
+#filter(reg_data, czone == 24300) # gives me values for only the commuting zone of interest (Midwest)
+
+```
+My data of interest was the two time periods 1990-2000 and 2000-2007. I measured the growth in Chinese imports per worker over these periods. We see that the second period had over double the growth rate of the first period (2.93). The manufacturing employment share falls slightly more in the second period (by 2.73 vs 2.07 percentage points).
+
+## Replication of national results
+```{r regression}
+# The authors use a two-stage least squares regression
+
+# The first stage predicts US exposure using the instrument called "d_tradeotch_pw_lag" in my data (trade between other countries and China).
+# The weights make sure that larger commuting zones have more influence in my regression.
+first <- lm(d_tradeusch_pw ~ d_tradeotch_pw_lag + t2,
+            data = reg_data, weights = timepwt48)
+#summary(first)
+
+reg_data$exp_hat <- fitted(first)
+
+# Second stage
+second <- lm(d_sh_empl_mfg ~ exp_hat + t2,
+            data = reg_data, weights = timepwt48)
+
+coef(second)
+
+# Doing 2SLS in a single step corroborates my results
+iv <- feols(d_sh_empl_mfg ~ t2 | d_tradeusch_pw ~ d_tradeotch_pw_lag,
+            data = reg_data, weights = ~timepwt48, cluster = ~statefip)
+summary(iv)
+knitr::kable(coeftable(iv), digits = 3)
+
+```
+Nationally, a $1,000 increase in Chinese imports reduced the US manufacturing employment share by around 0.746 percentage points over one decade, with a standard error of 0.0688. Our results are statistically significant at the 99% confidence level. This result is sizable and could indicate that China's entry into the World Trade Organization, an international economic issue, had deeply local effects across the United States.
+
+## Applying the method to the Midwest
+
+I applied the same method as above to the Midwest. I wanted to practice running an IV two-stage least squares regression and see how the increase in Chinese imports per worker affected Midwestern employment statistics. I knew going in that blindly applying an instrumental variable designed for national figures would be a flawed approach, but, for skill-building, it was still an interesting exercise.
+
+```{r regression-midw}
+reg_data <- select(dataframe, czone, statefip, t2, timepwt48, d_sh_empl_mfg, d_tradeusch_pw, d_tradeotch_pw_lag, reg_encen, reg_wncen) # selected Midwest variables
+midwest <- filter(dataframe, reg_encen==1 | reg_wncen ==1)
+
+# First stage
+first_midw <- lm(d_tradeusch_pw ~ d_tradeotch_pw_lag + t2,
+            data = midwest, weights = timepwt48)
+#summary(first_midw)
+
+midwest$exp_hat_mw <- fitted(first_midw)
+
+# Second stage
+second_midw <- lm(d_sh_empl_mfg ~ exp_hat_mw + t2,
+            data = midwest, weights = timepwt48)
+
+coef(second_midw)
+
+iv_midw <- feols(d_sh_empl_mfg ~ t2 | d_tradeusch_pw ~ d_tradeotch_pw_lag,
+            data = midwest, weights = ~timepwt48, cluster = ~statefip)
+
+summary(iv_midw)
+knitr::kable(coeftable(iv_midw), digits = 3)
+```
+**Interpretation**: 
+When I reapplied the same method to the Midwest, I found results similar to the national results in direction, but about half their size. My coefficient of interest is -0.3439, and the standard error is 0.148. My confidence interval is also much wider because there are fewer state clusters. Moreover, there are no regional or demographic controls, while still including period fixed effects and population weights.
+
+Performing these regressions taught me a lot about how instruments are constructed and validated. The instrument the authors use estimates each commuting zone's exposure to Chinese imports based on the industries in which China's exports surged in other developed countries and the share of each commuting zone's workforce employed in those industries. That instrument may be strong for nationwide predicted exposure but weaker for isolating the Midwest (clustered first-stage F of about 140, compared with 1,147 nationwide, though still above the threshold of 10). 
+
+Nonetheless, interpreting the above results suggests that an additional $1,000 in Chinese imports was associated with a 0.344 percentage point decline in the manufacturing employment share in the Midwest. Given that manufacturing was a large share of Midwestern employment throughout the 20th century, this statistic is economically significant.
+
+
+## Mapping
+I wanted to experiment with mapping in R. I built the following map of each zone's exposure to visualize the distribution across the region.
+
+```{r map}
+# Download county shapes for the Midwest
+midwest_states <- c("IL", "IN", "MI", "OH", "WI", "IA",
+                    "KS", "MN", "MO", "NE", "ND", "SD")
+counties_mw <- counties(state = midwest_states, cb = TRUE, year = 2014, progress_bar = FALSE)
+counties_mw$cty_fips <- as.numeric(counties_mw$GEOID) # makes the county code match my crosswalk
+
+# Merge data
+counties_mw <- inner_join(counties_mw, crosswalk, by = "cty_fips")
+
+# Combine into a single shape
+zones <- summarise(group_by(counties_mw, czone))
+
+# Add import exposure
+period2 <- filter(reg_data, t2 == 1)
+zones <- left_join(zones, period2, by = "czone")
+
+# Sort by zone exposure to Chinese imports
+zones$exposure <- cut(zones$d_tradeusch_pw,
+                      breaks = c(-Inf, 1, 2, 3, 5, Inf),
+                      labels = c("Under 1", "1-2", "2-3", "3-5", "Over 5"))
+
+# Used AI to draw the map
+
+my_shape <- filter(zones, czone == 24300)
+ggplot(zones) +
+  geom_sf(aes(fill = exposure), color = "white", linewidth = 0.2) +
+  geom_sf(data = my_shape, fill = NA, color = "black", linewidth = 1) +
+  scale_fill_brewer(palette = "Blues", name = "$1,000s per worker") +
+  labs(title = "Growth in Chinese import exposure, 2000-2007",
+       subtitle = "Midwestern commuting zones",
+       caption = "Ten-year equivalent. Data: Autor, Dorn and Hanson (2013).") +
+  theme_void()
+```
+
+My map helps me visualize the distribution of exposure to Chinese imports in the Midwest during the 2000s. It is interesting that exposure appears somewhat dispersed rather than concentrated in the region.
+
+
+## Mapping predicted versus realized outcomes
+
+Given my map of predicted exposure across the region, I thought it would be interesting to visualize employment outcomes as well. In a sense, this is a descriptive residual map. 
+
+```{r outcomes}
+# I pulled the national coefficient of predicted change from my earlier regression
+beta <- coef(iv)["fit_d_tradeusch_pw"]
+
+zones$predicted <- beta * zones$d_tradeusch_pw
+zones$gap <- zones$d_sh_empl_mfg - zones$predicted
+
+# calculate the average
+avg_gap <- weighted.mean(zones$gap, zones$timepwt48, na.rm = TRUE)
+zones$gap_rel <- zones$gap - avg_gap
+
+# map (AI)
+ggplot(zones) +
+  geom_sf(aes(fill = gap_rel), color = "white", linewidth = 0.2) +
+  geom_sf(data = my_shape, fill = NA, color = "black", linewidth = 1) +
+  scale_fill_gradient2(low = "darkred", mid = "white", high = "navy",
+                       midpoint = 0, limits = c(-5, 5),
+                       oob = scales::squish,
+                       name = "Percentage points") +
+  labs(title = "Observed minus predicted employment share changes between 2000 and 2007",
+       subtitle = "Red = declined more than predicted, relative to the Midwest average") +
+  theme_void()
+
+```
+
+
+This map is interesting because it suggests that the suitability of the exposure predictions varies significantly across the region. The largest difference between predicted and actual outcomes was in Michigan around Detroit, which experienced a substantially larger decline in manufacturing employment share than its exposure suggests. Research attributes these declines to the decline of the auto industry, which occurred for reasons beyond competition with Chinese imports, such as manufacturers shifting factories out of the country for cheaper labor, manufacturing productivity gains that required fewer workers per vehicle, local municipal-finance decisions (including perhaps the Detroit People Mover), the strength of labor unions, and more. Taken together, these results show that the China Shock is relevant to understanding manufacturing employment and the consequences of labor immobility, but it is also an incomplete explanation.
+
+
+```{r table}
+gap_table <- 
+  zones |>
+  st_drop_geometry() |>
+  select(czone, d_tradeusch_pw, d_sh_empl_mfg, predicted, gap_rel) |>
+  arrange(gap_rel) |>
+  head(10)
+
+knitr::kable(gap_table, digits = 2,
+             col.names = c("Zone", "Exposure", "Actual change",
+                           "Predicted change", "Gap vs Midwest average"))
+
+```
+
