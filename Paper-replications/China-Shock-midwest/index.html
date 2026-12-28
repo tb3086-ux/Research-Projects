@@ -400,13 +400,16 @@ crosswalk &lt;- read_dta(&quot;data/cw_cty_czone.dta&quot;)
 #dim(dataframe)   # first number should be 1444
 #names(crosswalk) #county FIPS codes
 
-my_zone &lt;- filter(dataframe, czone == 24300) # pulls my commuting zone; used to calculate exposure to imports (imports per worker). In the country-wide analysis and in their later 2021 paper, the authors calculate import penetration.
-select(my_zone, t2, d_tradeusch_pw, d_sh_empl_mfg, d_tradeotch_pw_lag) # variables of interest: t2 = period, growth in Chinese imports per worker, percentage-point change in manufacturing employment share</code></pre>
-<pre><code>## # A tibble: 2 × 4
-##      t2 d_tradeusch_pw d_sh_empl_mfg d_tradeotch_pw_lag
-##   &lt;dbl&gt;          &lt;dbl&gt;         &lt;dbl&gt;              &lt;dbl&gt;
-## 1     0           1.18         -2.74              0.996
-## 2     1           2.93         -2.88              2.76</code></pre>
+# national averages for each period, bigger zones count more
+periods &lt;- group_by(dataframe, t2)
+summarise(periods,
+          import_growth = weighted.mean(d_tradeusch_pw, timepwt48),
+          mfg_change = weighted.mean(d_sh_empl_mfg, timepwt48))</code></pre>
+<pre><code>## # A tibble: 2 × 3
+##      t2 import_growth mfg_change
+##   &lt;dbl&gt;         &lt;dbl&gt;      &lt;dbl&gt;
+## 1     0          1.14      -2.07
+## 2     1          2.63      -2.73</code></pre>
 <pre class="r"><code>reg_data &lt;- select(dataframe, czone, statefip, t2, timepwt48, d_sh_empl_mfg, d_tradeusch_pw, d_tradeotch_pw_lag)
 
 # checks
@@ -418,8 +421,9 @@ select(my_zone, t2, d_tradeusch_pw, d_sh_empl_mfg, d_tradeotch_pw_lag) # variabl
 <p>My data of interest was the two time periods 1990-2000 and 2000-2007.
 I measured the growth in Chinese imports per worker over these periods.
 We see that the second period had over double the growth rate of the
-first period (2.93). The manufacturing employment share falls slightly
-more in the second period (by 2.73 vs 2.07 percentage points).</p>
+first period (2.63). The share of working-age people employed in
+manufacturing falls slightly more in the second period (by 2.73 vs 2.07
+percentage points).</p>
 </div>
 <div id="replication-of-national-results" class="section level2">
 <h2>Replication of national results</h2>
@@ -511,10 +515,7 @@ across the United States.</p>
 <p>I applied the same method as above to the Midwest. I wanted to
 practice running an IV two-stage least squares regression and see how
 the increase in Chinese imports per worker affected Midwestern
-employment statistics. I knew going in that blindly applying an
-instrumental variable designed for national figures would be a flawed
-approach, but, for skill-building, it was still an interesting
-exercise.</p>
+employment statistics.</p>
 <pre class="r"><code>reg_data &lt;- select(dataframe, czone, statefip, t2, timepwt48, d_sh_empl_mfg, d_tradeusch_pw, d_tradeotch_pw_lag, reg_encen, reg_wncen) # selected Midwest variables
 midwest &lt;- filter(dataframe, reg_encen==1 | reg_wncen ==1)
 
@@ -590,10 +591,14 @@ summary(iv_midw)</code></pre>
 </tr>
 </tbody>
 </table>
+<pre class="r"><code>fitstat(iv, ~ ivwald)</code></pre>
+<pre><code>## Wald (1st stage), d_tradeusch_pw: stat = 97.539, p &lt; 2.2e-16, on 1 and 1,441 DoF, VCOV: Clustered (statefip).</code></pre>
+<pre class="r"><code>fitstat(iv_midw, ~ ivwald)</code></pre>
+<pre><code>## Wald (1st stage), d_tradeusch_pw: stat = 21.553, p = 4.402e-6, on 1 and 501 DoF, VCOV: Clustered (statefip).</code></pre>
 <p><strong>Interpretation</strong>: When I reapplied the same method to
 the Midwest, I found results similar to the national results in
 direction, but about half their size. My coefficient of interest is
--0.3439, and the standard error is 0.148. My confidence interval is also
+-0.3439, and the standard error is 0.149. My confidence interval is also
 much wider because there are fewer state clusters. Moreover, there are
 no regional or demographic controls, while still including period fixed
 effects and population weights.</p>
@@ -604,7 +609,7 @@ industries in which China’s exports surged in other developed countries
 and the share of each commuting zone’s workforce employed in those
 industries. That instrument may be strong for nationwide predicted
 exposure but weaker for isolating the Midwest (clustered first-stage F
-of about 140, compared with 1,147 nationwide, though still above the
+of about 21.553, compared with 97.539 nationwide, though still above the
 threshold of 10).</p>
 <p>Nonetheless, interpreting the above results suggests that an
 additional $1,000 in Chinese imports was associated with a 0.344
@@ -621,26 +626,14 @@ region.</p>
 <pre class="r"><code># Download county shapes for the Midwest
 midwest_states &lt;- c(&quot;IL&quot;, &quot;IN&quot;, &quot;MI&quot;, &quot;OH&quot;, &quot;WI&quot;, &quot;IA&quot;,
                     &quot;KS&quot;, &quot;MN&quot;, &quot;MO&quot;, &quot;NE&quot;, &quot;ND&quot;, &quot;SD&quot;)
-counties_mw &lt;- counties(state = midwest_states, cb = TRUE, year = 2014, progress_bar = FALSE)</code></pre>
-<pre><code>## Using FIPS code &#39;17&#39; for state &#39;IL&#39;</code></pre>
-<pre><code>## Using FIPS code &#39;18&#39; for state &#39;IN&#39;</code></pre>
-<pre><code>## Using FIPS code &#39;26&#39; for state &#39;MI&#39;</code></pre>
-<pre><code>## Using FIPS code &#39;39&#39; for state &#39;OH&#39;</code></pre>
-<pre><code>## Using FIPS code &#39;55&#39; for state &#39;WI&#39;</code></pre>
-<pre><code>## Using FIPS code &#39;19&#39; for state &#39;IA&#39;</code></pre>
-<pre><code>## Using FIPS code &#39;20&#39; for state &#39;KS&#39;</code></pre>
-<pre><code>## Using FIPS code &#39;27&#39; for state &#39;MN&#39;</code></pre>
-<pre><code>## Using FIPS code &#39;29&#39; for state &#39;MO&#39;</code></pre>
-<pre><code>## Using FIPS code &#39;31&#39; for state &#39;NE&#39;</code></pre>
-<pre><code>## Using FIPS code &#39;38&#39; for state &#39;ND&#39;</code></pre>
-<pre><code>## Using FIPS code &#39;46&#39; for state &#39;SD&#39;</code></pre>
-<pre class="r"><code>counties_mw$cty_fips &lt;- as.numeric(counties_mw$GEOID) # makes the county code match my crosswalk
+counties_mw &lt;- counties(state = midwest_states, cb = TRUE, year = 2014, progress_bar = FALSE)
+counties_mw$cty_fips &lt;- as.numeric(counties_mw$GEOID) # makes the county code match my crosswalk
 
 # Merge data
 counties_mw &lt;- inner_join(counties_mw, crosswalk, by = &quot;cty_fips&quot;)
 
 # Combine into a single shape
-zones &lt;- summarise(group_by(counties_mw, czone))
+zones &lt;- summarise(group_by(counties_mw, czone), counties = paste(NAME, collapse = &quot;, &quot;))
 
 # Add import exposure
 period2 &lt;- filter(reg_data, t2 == 1)
@@ -697,21 +690,22 @@ ggplot(zones) +
 <p>This map is interesting because it suggests that the suitability of
 the exposure predictions varies significantly across the region. The
 largest difference between predicted and actual outcomes was in Michigan
-around Detroit, which experienced a substantially larger decline in
-manufacturing employment share than its exposure suggests. Research
-attributes these declines to the decline of the auto industry, which
-occurred for reasons beyond competition with Chinese imports, such as
-manufacturers shifting factories out of the country for cheaper labor,
-manufacturing productivity gains that required fewer workers per
-vehicle, local municipal-finance decisions (including perhaps the
-Detroit People Mover), the strength of labor unions, and more. Taken
-together, these results show that the China Shock is relevant to
-understanding manufacturing employment and the consequences of labor
-immobility, but it is also an incomplete explanation.</p>
+around Detroit, parts of Cleveland, and Indiana, which experienced a
+substantially larger decline in manufacturing employment share than its
+exposure suggests. Research attributes these declines to the decline of
+the auto industry (Klier and Rubenstein 2008), which occurred for
+reasons beyond competition with Chinese imports, such as manufacturers
+shifting factories out of the country for cheaper labor, manufacturing
+productivity gains that required fewer workers per vehicle, local
+municipal-finance decisions (including perhaps the Detroit People
+Mover), the strength of labor unions, and more. Taken together, these
+results show that the China Shock is relevant to understanding
+manufacturing employment and the consequences of labor immobility, but
+it is also an incomplete explanation.</p>
 <pre class="r"><code>gap_table &lt;- 
   zones |&gt;
   st_drop_geometry() |&gt;
-  select(czone, d_tradeusch_pw, d_sh_empl_mfg, predicted, gap_rel) |&gt;
+  select(counties, d_tradeusch_pw, d_sh_empl_mfg, predicted, gap_rel) |&gt;
   arrange(gap_rel) |&gt;
   head(10)
 
@@ -720,15 +714,15 @@ knitr::kable(gap_table, digits = 2,
                            &quot;Predicted change&quot;, &quot;Gap vs Midwest average&quot;))</code></pre>
 <table>
 <colgroup>
-<col width="8%" />
-<col width="13%" />
-<col width="20%" />
-<col width="24%" />
-<col width="33%" />
+<col width="45%" />
+<col width="7%" />
+<col width="12%" />
+<col width="14%" />
+<col width="19%" />
 </colgroup>
 <thead>
 <tr class="header">
-<th align="right">Zone</th>
+<th align="left">Zone</th>
 <th align="right">Exposure</th>
 <th align="right">Actual change</th>
 <th align="right">Predicted change</th>
@@ -737,70 +731,71 @@ knitr::kable(gap_table, digits = 2,
 </thead>
 <tbody>
 <tr class="odd">
-<td align="right">15400</td>
+<td align="left">Morgan, Noble, Perry, Guernsey, Muskingum</td>
 <td align="right">3.09</td>
 <td align="right">-8.97</td>
 <td align="right">-2.30</td>
 <td align="right">-5.46</td>
 </tr>
 <tr class="even">
-<td align="right">24000</td>
+<td align="left">Rock, Kenosha, Racine, Walworth</td>
 <td align="right">2.94</td>
 <td align="right">-7.14</td>
 <td align="right">-2.19</td>
 <td align="right">-3.75</td>
 </tr>
 <tr class="odd">
-<td align="right">14000</td>
+<td align="left">Delaware, Blackford, Grant, Randolph, Henry,
+Madison</td>
 <td align="right">1.98</td>
 <td align="right">-6.25</td>
 <td align="right">-1.48</td>
 <td align="right">-3.56</td>
 </tr>
 <tr class="even">
-<td align="right">15600</td>
+<td align="left">Monroe, Belmont</td>
 <td align="right">1.63</td>
 <td align="right">-5.97</td>
 <td align="right">-1.21</td>
 <td align="right">-3.55</td>
 </tr>
 <tr class="odd">
-<td align="right">11500</td>
+<td align="left">Hillsdale, Jackson, Lenawee</td>
 <td align="right">4.18</td>
 <td align="right">-7.73</td>
 <td align="right">-3.12</td>
 <td align="right">-3.40</td>
 </tr>
 <tr class="even">
-<td align="right">12502</td>
+<td align="left">Fayette, Highland, Clinton</td>
 <td align="right">2.41</td>
 <td align="right">-5.83</td>
 <td align="right">-1.79</td>
 <td align="right">-2.83</td>
 </tr>
 <tr class="odd">
-<td align="right">13900</td>
+<td align="left">Pulaski, Miami, Howard, Cass, Tipton</td>
 <td align="right">4.92</td>
 <td align="right">-7.69</td>
 <td align="right">-3.67</td>
 <td align="right">-2.82</td>
 </tr>
 <tr class="even">
-<td align="right">26105</td>
+<td align="left">Putnam, Sullivan</td>
 <td align="right">1.19</td>
 <td align="right">-4.87</td>
 <td align="right">-0.89</td>
 <td align="right">-2.78</td>
 </tr>
 <tr class="odd">
-<td align="right">12100</td>
+<td align="left">Van Buren, Barry, Calhoun, Kalamazoo</td>
 <td align="right">2.07</td>
 <td align="right">-5.48</td>
 <td align="right">-1.55</td>
 <td align="right">-2.73</td>
 </tr>
 <tr class="even">
-<td align="right">15100</td>
+<td align="left">Erie, Lorain, Huron</td>
 <td align="right">2.75</td>
 <td align="right">-5.91</td>
 <td align="right">-2.05</td>
