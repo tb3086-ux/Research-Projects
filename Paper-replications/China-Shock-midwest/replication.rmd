@@ -169,7 +169,7 @@ zones <- left_join(zones, period2, by = "czone")
 zones$exposure <- cut(zones$d_tradeusch_pw,
                       breaks = c(-Inf, 1, 2, 3, 5, Inf),
                       labels = c("Under 1", "1-2", "2-3", "3-5", "Over 5"))
-
+#map (AI)
 ggplot(zones) +
   geom_sf(aes(fill = exposure), color = "white", linewidth = 0.2) +
   scale_fill_brewer(palette = "Blues", name = "$1,000s per worker") +
@@ -211,7 +211,7 @@ ggplot(zones) +
 ```
 
 
-This map is interesting because it suggests that the suitability of the exposure predictions varies significantly across the region. The largest difference between predicted and actual outcomes was in Michigan around Detroit, parts of Ohio, and Indiana, which experienced a substantially larger decline in manufacturing employment share than its exposure suggests. Research attributes these declines to the decline of the auto industry (Klier and Rubenstein 2008), which occurred for reasons beyond competition with Chinese imports, such as manufacturers shifting factories out of the country for cheaper labor, manufacturing productivity gains that required fewer workers per vehicle, local municipal-finance decisions (including perhaps the Detroit People Mover), the strength of labor unions, and more. Taken together, these results show that the China Shock is relevant to understanding manufacturing employment and the consequences of labor immobility, but it is also an incomplete explanation.
+This map is interesting because it suggests that the suitability of the exposure predictions varies significantly across the region. The largest difference between predicted and actual outcomes was in Ohio, Indiana, and parts of Michigan which experienced a substantially larger decline in manufacturing employment share than its exposure suggests. Research attributes these declines to the decline of the auto industry (Klier and Rubenstein 2008), which occurred for reasons beyond competition with Chinese imports, such as manufacturers shifting factories out of the country for cheaper labor, manufacturing productivity gains that required fewer workers per vehicle, local municipal-finance decisions (including perhaps the Detroit People Mover), the strength of labor unions, and more. Taken together, these results show that the China Shock is relevant to understanding manufacturing employment and the consequences of labor immobility, but it is also an incomplete explanation.
 
 
 ```{r table}
