@@ -76,8 +76,6 @@ reg_data <- select(dataframe, czone, statefip, t2, timepwt48, d_sh_empl_mfg, d_t
 #table(reg_data$t2) #722 in both periods
 #sum(is.na(reg_data)) #0 for no missing values 
 #summary(reg_data) #prints all tables
-#filter(reg_data, czone == 24300) # gives me values for only the commuting zone of interest (Midwest)
-
 ```
 My data of interest was the two time periods 1990-2000 and 2000-2007. I measured the growth in Chinese imports per worker over these periods. We see that the second period had over double the growth rate of the first period (2.63). The share of working-age people employed in manufacturing falls slightly more in the second period (by 2.73 vs 2.07 percentage points).
 
@@ -172,12 +170,8 @@ zones$exposure <- cut(zones$d_tradeusch_pw,
                       breaks = c(-Inf, 1, 2, 3, 5, Inf),
                       labels = c("Under 1", "1-2", "2-3", "3-5", "Over 5"))
 
-# Used AI to draw the map
-
-my_shape <- filter(zones, czone == 24300)
 ggplot(zones) +
   geom_sf(aes(fill = exposure), color = "white", linewidth = 0.2) +
-  geom_sf(data = my_shape, fill = NA, color = "black", linewidth = 1) +
   scale_fill_brewer(palette = "Blues", name = "$1,000s per worker") +
   labs(title = "Growth in Chinese import exposure, 2000-2007",
        subtitle = "Midwestern commuting zones",
@@ -206,7 +200,6 @@ zones$gap_rel <- zones$gap - avg_gap
 # map (AI)
 ggplot(zones) +
   geom_sf(aes(fill = gap_rel), color = "white", linewidth = 0.2) +
-  geom_sf(data = my_shape, fill = NA, color = "black", linewidth = 1) +
   scale_fill_gradient2(low = "darkred", mid = "white", high = "navy",
                        midpoint = 0, limits = c(-5, 5),
                        oob = scales::squish,
