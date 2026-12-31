@@ -1,0 +1,412 @@
+---
+title: "Carceral Spaces and Community Outcomes"
+author: "Tallulah Burr"
+output:
+  html_document:
+    code_folding: hide
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    theme: flatly
+    highlight: tango
+    df_print: paged
+---
+
+<style>
+.main-container {
+  max-width: 1100px;
+  font-size: 17px;
+  line-height: 1.65;
+}
+
+h1.title {
+  margin-top: 0.35em;
+  margin-bottom: 0.15em;
+  font-weight: 700;
+}
+
+h1, h2, h3 {
+  margin-top: 1.25em;
+}
+
+h1, h2 {
+  border-bottom: 1px solid #e5e7eb;
+  padding-bottom: 0.3em;
+}
+
+.caption {
+  margin: 0.5em 0 1em;
+  color: #44546a;
+  font-style: italic;
+  text-align: center;
+}
+
+.table {
+  width: auto;
+  max-width: 100%;
+  margin: 1.25em auto;
+}
+
+.table th {
+  background: #2c3e50;
+  color: white;
+}
+
+.table-striped > tbody > tr:nth-of-type(odd) {
+  background: #f7f9fb;
+}
+
+.plot img {
+  border-radius: 4px;
+  box-shadow: 0 2px 10px rgba(44, 62, 80, 0.12);
+}
+
+.dataTables_wrapper {
+  margin-bottom: 1.5em;
+}
+</style>
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+
+library(tidyverse)
+library(rvest)
+library(sf)
+
+```
+
+This project is part of a much larger capstone done in my Junior seminar class "Carceral Geographies". My class of 10 students worked on a group project together called *Rikers Island: Then and Now*. Our collective goal was to understand Rikers Island through its history and through the voices of people who have walked its halls over the 20th century, understanding how carceral spaces are produced and reproduced within the context of urban capitalism. Below, you can find many of the graphs and preliminary maps that I assembled in view of this project, although our final presentation was much more qualitative centered.
+
+## Mapping Home Neighborhoods
+```{r download-data, eval=FALSE, include=FALSE}
+# I ran this once to download the data. It does not run when I knit.
+dir.create("data", showWarnings = FALSE)
+
+# read in the web page and keep the first table
+page <- read_html("https://prisonpolicy.org/origin/ny/community_districts.html")
+tables <- html_table(page)
+prison <- tables[[1]]
+
+# rename the columns so they are easier to use
+colnames(prison) <- c("boro_cd", "in_prison", "census_pop", "total_pop", "incarceration")
+
+# take out commas and make the columns numeric
+prison$boro_cd <- as.numeric(prison$boro_cd)
+prison$incarceration <- as.numeric(gsub(",", "", prison$incarceration))
+
+# remove parks and airports (their district numbers end in more than 18)
+prison <- prison %>%
+  filter(boro_cd %% 100 <= 18)
+write_csv(prison, "data/prison.csv")
+
+# download the community district shapes from NYC Open Data
+shapes <- st_read("https://data.cityofnewyork.us/resource/5crt-au7u.geojson?$limit=100")
+st_write(shapes, "data/districts.geojson", delete_dsn = TRUE)
+```
+
+```{r get-data, include=FALSE}
+# read in the saved copies
+prison <- read_csv("data/prison.csv")
+shapes <- st_read("data/districts.geojson")
+
+# make the district number numeric so it matches the prison data
+shapes$boro_cd <- as.numeric(shapes$boro_cd)
+
+# join the prison data to the shapes
+map_data <- shapes %>%
+  inner_join(prison, by = "boro_cd")
+
+# check that there are 59 districts
+nrow(map_data)
+```
+
+```{r get-community, include=FALSE}
+library(readxl)
+
+# I downloaded the following from the NYC Health Department website
+community <- read_excel("data/2026-chp-pud.xlsx", sheet = "CHP_all_data", skip = 1)
+
+# make the columns numeric
+community$ID <- as.numeric(community$ID)
+community$Jail_Incarceration <- as.numeric(community$Jail_Incarceration)
+community$Poverty <- as.numeric(community$Poverty)
+
+# keep only the community districts
+community <- community %>%
+  filter(ID > 100)
+
+# join the community data to the shapes
+jail_map <- shapes %>%
+  inner_join(community, by = c("boro_cd" = "ID"))
+
+# check that there are 59 districts
+nrow(jail_map)
+```
+```{r map}
+
+dir.create("output", showWarnings = FALSE)
+# make a map colored by jail incarceration rate
+home_map <- ggplot(data = jail_map) +
+  geom_sf(aes(fill = Jail_Incarceration)) +
+  scale_fill_gradient(low = "white", high = "darkblue") +
+  labs(title = "Where people in NYC jails come from",
+       fill = "Jail rate per 100,000") +
+  theme_void()
+
+# show the map
+home_map
+
+# save the map in the output folder
+ggsave("output/home_map.png", plot = home_map, bg = "white")
+```
+
+```{r secondmap}
+second_map <- ggplot(data=map_data) +
+     geom_sf(aes(fill = incarceration)) +
+  scale_fill_gradient(low = "white", high = "darkred") +
+  labs(title = "Where people in state prisons come from",
+       fill = "Prison rate per 100,000") +
+  theme_void()
+
+second_map
+ggsave("output/second_map.png", plot = second_map, bg = "white")
+```
+
+# Exploring Community Characteristics
+
+In this section, I explored several community characteristics. I began by examining poverty rates and incarceration rates, then mapped those relationships onto the maps above. I also explored unemployment, rent burden, and racial demographics as possible factors associated with incarceration.
+
+```{r poverty-graph}
+# compare poverty and jail incarceration in each district
+poverty_graph <- ggplot(data = community, aes(x = Poverty, y = Jail_Incarceration)) +
+  geom_point(color = "darkblue") +
+  geom_smooth(method = "lm", color = "black") +
+  labs(title = "Poverty and jail incarceration by community district",
+       x = "Residents in poverty (%)",
+       y = "Jail incarceration rate") +
+  theme_minimal()
+
+# show the graph
+poverty_graph
+
+# save the graph in the output folder
+ggsave("output/poverty_graph.png", plot = poverty_graph, bg = "white")
+```
+
+### Tables
+
+```{r tables}
+
+# the 5 districts with the highest jail rates
+highjail <- community %>%
+  arrange(desc(Jail_Incarceration)) %>%
+  select(Name, Poverty, Jail_Incarceration) %>%
+  head(5)
+
+knitr::kable(highjail, digits = 0,
+             col.names = c("District", "Poverty (%)", "Jail rate per 100,000"),
+             caption = "Community Districts with the highest jail rates")
+
+# districts with high poverty but low jail rates
+lowjail <- community %>%
+  filter(Poverty > 20, Jail_Incarceration < 100) %>%
+  select(Name, Poverty, Jail_Incarceration)
+
+knitr::kable(lowjail, digits = 0,
+             col.names = c("District", "Poverty (%)", "Jail rate per 100,000"),
+             caption = "Community districts with high poverty but low jail rates")
+
+```
+
+### Visualized
+```{r outline-map}
+# get the shapes for the districts in each table
+high_shapes <- jail_map %>%
+  filter(Name %in% highjail$Name)
+
+low_shapes <- jail_map %>%
+  filter(Name %in% lowjail$Name)
+
+# add the outlines to the blue jail map
+outline_map <- home_map +
+  geom_sf(data = high_shapes, fill = NA, color = "red", linewidth = 1) +
+  geom_sf(data = low_shapes, fill = NA, color = "green3", linewidth = 1) +
+  labs(subtitle = "Red = highest jail rates. Green = high poverty but low jail rates.")
+
+# show the map
+outline_map
+
+# save the map in the output folder
+ggsave("output/outline_map.png", plot = outline_map, bg = "white")
+```
+
+### Unemployment
+```{r graphs}
+# make the column numeric
+community$Unemployment <- as.numeric(community$Unemployment)
+
+# compare unemployment and jail incarceration in each district
+unemployment_graph <- ggplot(data = community, aes(x = Unemployment, y = Jail_Incarceration)) +
+  geom_point(color = "darkgreen") +
+  geom_smooth(method = "lm", color = "black") +
+  labs(title = "Unemployment and jail incarceration by community district",
+       x = "Unemployment (%)",
+       y = "Jail incarceration rate") +
+  theme_minimal()
+
+# show the graph
+unemployment_graph
+
+# save the graph in the output folder
+ggsave("output/unemployment_graph.png", plot = unemployment_graph, bg = "white")
+```
+
+### Rent burden
+```{r rent}
+# make the column numeric
+community$Rent_Burden <- as.numeric(community$Rent_Burden)
+
+# compare rent burden and jail incarceration in each district
+rent_graph <- ggplot(data = community, aes(x = Rent_Burden, y = Jail_Incarceration)) +
+  geom_point(color = "darkgreen") +
+  geom_smooth(method = "lm", color = "black") +
+  labs(title = "Rent burden and jail incarceration by community district",
+       x = "Rent-burdened households (%)",
+       y = "Jail incarceration rate") +
+  theme_minimal()
+
+# show the graph
+rent_graph
+
+# save the graph in the output folder
+ggsave("output/rent_graph.png", plot = rent_graph, bg = "white")
+```
+
+### Demographic characteristics (race)
+```{r race-graph}
+
+# make the race columns numeric
+community$Race_Black <- as.numeric(community$Race_Black)
+community$Race_Latino <- as.numeric(community$Race_Latino)
+community$Race_White <- as.numeric(community$Race_White)
+
+# graph 1: percent Black and jail incarceration
+black_graph <- ggplot(data = community, aes(x = Race_Black, y = Jail_Incarceration)) +
+  geom_point(color = "purple") +
+  geom_smooth(method = "lm", color = "black") +
+  labs(title = "Percent Black and jail incarceration by community district",
+       x = "Black residents (%)",
+       y = "Jail incarceration rate") +
+  theme_minimal()
+
+black_graph
+
+# graph 2: percent Latino and jail incarceration
+latino_graph <- ggplot(data = community, aes(x = Race_Latino, y = Jail_Incarceration)) +
+  geom_point(color = "orange") +
+  geom_smooth(method = "lm", color = "black") +
+  labs(title = "Percent Latino and jail incarceration by community district",
+       x = "Latino residents (%)",
+       y = "Jail incarceration rate") +
+  theme_minimal()
+
+latino_graph
+
+# graph 3: percent white and jail incarceration
+white_graph <- ggplot(data = community, aes(x = Race_White, y = Jail_Incarceration)) +
+  geom_point(color = "steelblue") +
+  geom_smooth(method = "lm", color = "black") +
+  labs(title = "Percent white and jail incarceration by community district",
+       x = "White residents (%)",
+       y = "Jail incarceration rate") +
+  theme_minimal()
+
+white_graph
+
+black_cor <- cor(community$Race_Black, community$Jail_Incarceration, method = "spearman")
+latino_cor <- cor(community$Race_Latino, community$Jail_Incarceration, method = "spearman")
+white_cor <- cor(community$Race_White, community$Jail_Incarceration, method = "spearman")
+pov_cor <- cor(community$Poverty, community$Jail_Incarceration, method = "spearman")
+
+#results in table form
+cor_table <- data.frame(
+  variable = c("Percent Black", "Percent White", "Percent Latino", "Poverty"),
+  correlation = c(black_cor, white_cor, latino_cor, pov_cor))
+
+knitr::kable(cor_table, digits = 2,
+             col.names = c("Variable", "Correlation with incarceration rates"),
+             caption = "How each variable relates to jail incarceration across 59 community districts")
+```
+
+
+# How Do Borough-Based Jails Overlap with Neighborhood Characteristics?
+```{r jail-sites-table}
+# make the columns numeric
+community$Rent_Burden <- as.numeric(community$Rent_Burden)
+community$Unemployment <- as.numeric(community$Unemployment)
+
+# rank the districts by jail rate (1 = highest)
+community$jail_rank <- rank(-community$Jail_Incarceration)
+
+# keep the 4 districts getting a new jail
+# 101 = Manhattan, 201 = Bronx, 302 = Brooklyn, 409 = Queens
+new_jails <- community %>%
+  filter(ID %in% c(101, 201, 302, 409)) %>%
+  select(Name, Poverty, Rent_Burden, Unemployment, Jail_Incarceration, jail_rank)
+
+# find the average of all 59 districts to compare
+average <- data.frame(
+  Name = "Average of all districts",
+  Poverty = mean(community$Poverty),
+  Rent_Burden = mean(community$Rent_Burden),
+  Unemployment = mean(community$Unemployment),
+  Jail_Incarceration = mean(community$Jail_Incarceration)
+)
+
+# put them together and print the table
+sites_table <- bind_rows(new_jails, average)
+
+options(knitr.kable.NA = "") # to avoid the last cell having an NA in it
+knitr::kable(sites_table, digits = 0,
+             col.names = c("District", "Poverty (%)", "Rent burden (%)",
+                           "Unemployment rate (%)", "Jail rate per 100,000", "Jail rank (of 59)"),
+             caption = "Districts getting a borough-based jail")
+```
+
+```{r final-map}
+#I used AI to code a final map
+
+# the four new jail sites (approximate locations)
+jails <- data.frame(
+  site = c("Manhattan", "Bronx", "Brooklyn", "Queens"),
+  lon = c(-74.0010, -73.9085, -73.9890, -73.8290),
+  lat = c(40.7167, 40.8095, 40.6888, 40.7130)
+)
+
+# turn the sites into map points
+jails <- st_as_sf(jails, coords = c("lon", "lat"), crs = 4326)
+
+# get the shapes for the 4 districts
+site_shapes <- jail_map %>%
+  filter(boro_cd %in% c(101, 201, 302, 409))
+
+# add the districts and jail sites to the blue jail map
+sites_map <- home_map +
+  geom_sf(data = site_shapes, fill = NA, color = "orange", linewidth = 1) +
+  geom_sf(data = jails, color = "orange", size = 3) +
+  labs(title = "Where the new borough-based jails are going",
+       subtitle = "Orange outline = district getting a jail. Dot = jail site.")
+
+# show the map
+sites_map
+
+# save the map in the data folder
+ggsave("output/sites_map.png", plot = sites_map, bg = "white")
+
+```
+
+These final maps and tables are pretty imprecise since I am using community district data.
+
+
+# AI usage
+I used AI to format the final HTML and to code some of the graphs which I then copy pasted.
